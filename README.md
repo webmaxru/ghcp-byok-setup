@@ -22,11 +22,17 @@ The script sets user-level environment variables and updates both VS Code model 
 
 For backward compatibility, a single `BYOK_MODEL` value can be used instead of `BYOK_MODELS`.
 
-To remove the user-level environment variables:
+### Copilot CLI routing behavior
+
+For Copilot CLI, `BYOK_BASE_URL` activates BYOK mode. This is a full routing switch, not an additional provider in the built-in model selector: while the provider variables are set, Copilot CLI sends requests to the configured provider and does not use GitHub-hosted built-in models. `COPILOT_MODEL`, `--model`, and the other model variables select models within that active BYOK provider.
+
+Run `clear` and start a new shell before using GitHub-hosted models again:
 
 ```powershell
 python setup-byok.py clear
 ```
+
+VS Code and the GitHub Copilot app are different: their model pickers can show GitHub-hosted and custom providers together.
 
 Use `python3 setup-byok.py clear` or `py setup-byok.py clear` as appropriate for your platform. `clear` intentionally leaves VS Code model files unchanged; remove the `Foundry BYOK` provider from the VS Code Language Models editor if it is no longer needed.
 
