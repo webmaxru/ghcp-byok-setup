@@ -33,3 +33,46 @@ Use `python3 setup-byok.py clear` or `py setup-byok.py clear` as appropriate for
 The original `setup-byok.ps1 -Action Set|Clear` remains available for Windows users.
 
 The Foundry endpoint must expose an OpenAI-compatible Chat Completions API and the model must support streaming and tool calling for Copilot CLI and agent use.
+
+## Copilot CLI custom-model warning
+
+If Copilot CLI prints a message such as:
+
+```text
+Model "dep-gpt-5.6-sol" is not in the built-in catalog.
+Using defaults for: prompt tokens (COPILOT_PROVIDER_MAX_PROMPT_TOKENS),
+output tokens (COPILOT_PROVIDER_MAX_OUTPUT_TOKENS).
+```
+
+the deployment name is not recognized by Copilot CLI's built-in model catalog. Copilot CLI can still use the model; it simply cannot infer the model's token limits and uses safe defaults. This is not, by itself, a provider or authentication failure.
+
+Set the actual Foundry limits before starting Copilot CLI. The prompt and output limits together must fit within the model's context window:
+
+```powershell
+$env:COPILOT_PROVIDER_MAX_PROMPT_TOKENS = "112000"
+$env:COPILOT_PROVIDER_MAX_OUTPUT_TOKENS = "16000"
+copilot
+```
+
+On macOS/Linux:
+
+```bash
+export COPILOT_PROVIDER_MAX_PROMPT_TOKENS=112000
+export COPILOT_PROVIDER_MAX_OUTPUT_TOKENS=16000
+copilot
+```
+
+If the deployment name differs from a recognized compatible base model, these optional variables can separate the catalog identity from the model name sent to Foundry:
+
+```powershell
+$env:COPILOT_PROVIDER_MODEL_ID = "<recognized-compatible-base-model>"
+$env:COPILOT_PROVIDER_WIRE_MODEL = "dep-gpt-5.6-sol"
+```
+
+Only set `COPILOT_PROVIDER_MODEL_ID` when the base model is genuinely compatible. For a GPT-5-series deployment whose endpoint supports the Responses API, also set:
+
+```powershell
+$env:COPILOT_PROVIDER_WIRE_API = "responses"
+```
+
+Otherwise, keep the default Chat Completions API. Run `copilot help providers` for the complete provider configuration reference. The setup scripts currently configure the required BYOK variables only; optional token-limit and model-identity variables must be set separately as shown above.
