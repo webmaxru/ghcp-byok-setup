@@ -54,10 +54,36 @@ function Get-RequiredValue {
     return [string]$Values[$Name]
 }
 
+function Get-ModelNames {
+    param([hashtable] $Values)
+
+    $modelList = $null
+    if ($Values.ContainsKey("BYOK_MODELS") -and -not [string]::IsNullOrWhiteSpace($Values["BYOK_MODELS"])) {
+        $modelList = [string]$Values["BYOK_MODELS"]
+    }
+    elseif ($Values.ContainsKey("BYOK_MODEL") -and -not [string]::IsNullOrWhiteSpace($Values["BYOK_MODEL"])) {
+        $modelList = [string]$Values["BYOK_MODEL"]
+    }
+    else {
+        throw "BYOK_MODELS is required in .env. BYOK_MODEL is supported as a single-model fallback."
+    }
+
+    $models = @(
+        $modelList -split "," |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    )
+    if ($models.Count -eq 0) {
+        throw "BYOK_MODELS must contain at least one model."
+    }
+    return $models
+}
+
 function Update-VsCodeModelFile {
     param(
         [string] $UserDataDirectory,
-        [hashtable] $Values
+        [hashtable] $Values,
+        [string[]] $ModelNames
     )
 
     $userDirectory = Join-Path $env:APPDATA $UserDataDirectory
@@ -80,13 +106,15 @@ function Update-VsCodeModelFile {
         apiKey = '${input:foundryByokApiKey}'
         apiType = "chat-completions"
         models = @(
-            [ordered]@{
-                id = (Get-RequiredValue $Values "BYOK_MODEL")
-                name = $providerName
-                url = "$(Get-RequiredValue $Values "BYOK_BASE_URL")/v1/chat/completions"
-                toolCalling = $true
-                maxInputTokens = 128000
-                maxOutputTokens = 16384
+            $ModelNames | ForEach-Object {
+                [ordered]@{
+                    id = $_
+                    name = $_
+                    url = "$(Get-RequiredValue $Values "BYOK_BASE_URL")/v1/chat/completions"
+                    toolCalling = $true
+                    maxInputTokens = 128000
+                    maxOutputTokens = 16384
+                }
             }
         )
     }
@@ -101,27 +129,30 @@ function Update-VsCodeModelFile {
 if ($Action -eq "Set") {
     $values = Read-DotEnv $envFile
     $baseUrl = Get-RequiredValue $values "BYOK_BASE_URL"
-    $model = Get-RequiredValue $values "BYOK_MODEL"
+    $modelNames = @(Get-ModelNames $values)
+    $firstModel = $modelNames[0]
     $apiKey = Get-RequiredValue $values "BYOK_API_KEY"
 
     Set-UserEnvironmentVariable "BYOK_BASE_URL" $baseUrl
-    Set-UserEnvironmentVariable "BYOK_MODEL" $model
+    Set-UserEnvironmentVariable "BYOK_MODELS" ($modelNames -join ",")
+    Set-UserEnvironmentVariable "BYOK_MODEL" $firstModel
     Set-UserEnvironmentVariable "BYOK_API_KEY" $apiKey
     Set-UserEnvironmentVariable "COPILOT_PROVIDER_BASE_URL" $baseUrl
     Set-UserEnvironmentVariable "COPILOT_PROVIDER_TYPE" "openai"
     Set-UserEnvironmentVariable "COPILOT_PROVIDER_API_KEY" $apiKey
-    Set-UserEnvironmentVariable "COPILOT_MODEL" $model
+    Set-UserEnvironmentVariable "COPILOT_MODEL" $firstModel
 
     if (-not $values.ContainsKey("BYOK_DISPLAY_NAME") -or [string]::IsNullOrWhiteSpace($values["BYOK_DISPLAY_NAME"])) {
         $values["BYOK_DISPLAY_NAME"] = "Foundry BYOK"
     }
-    Update-VsCodeModelFile "Code\User" $values
-    Update-VsCodeModelFile "Code - Insiders\User" $values
-    Write-Host "BYOK user environment variables configured. Restart Copilot CLI, VS Code, and VS Code Insiders."
+    Update-VsCodeModelFile "Code\User" $values $modelNames
+    Update-VsCodeModelFile "Code - Insiders\User" $values $modelNames
+    Write-Host "Configured $($modelNames.Count) model(s). Copilot CLI uses the first model: $firstModel. Restart Copilot CLI, VS Code, and VS Code Insiders."
 }
 else {
     foreach ($name in @(
         "BYOK_BASE_URL",
+        "BYOK_MODELS",
         "BYOK_MODEL",
         "BYOK_API_KEY",
         "COPILOT_PROVIDER_BASE_URL",
@@ -133,4 +164,3 @@ else {
     }
     Write-Host "BYOK user environment variables cleared. Existing VS Code model files were left unchanged."
 }
-
