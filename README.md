@@ -34,6 +34,18 @@ The original `setup-byok.ps1 -Action Set|Clear` remains available for Windows us
 
 The Foundry endpoint must expose an OpenAI-compatible Chat Completions API and the model must support streaming and tool calling for Copilot CLI and agent use.
 
+## GitHub Copilot app
+
+The GitHub Copilot app supports BYOK providers through **Settings → Model providers**. Follow the [official app documentation](https://docs.github.com/en/copilot/how-tos/github-copilot-app/use-byok-models) to add the provider, base URL, wire API, API key, and any custom headers.
+
+The app configuration is separate from this script:
+
+- The app does not consume the `COPILOT_*` environment variables or VS Code's `chatLanguageModels.json`.
+- Provider credentials are stored in the operating system credential store.
+- GitHub does not document a file format, command, or public API for importing app providers.
+
+The public [`github/app`](https://github.com/github/app) repository contains release and documentation material, not the app implementation. Although the installed app has private internal provider storage for multiple providers and models, editing that storage or automating the UI would be version-dependent and unsafe for API-key handling. This project therefore leaves Copilot app configuration as a manual step.
+
 ## Copilot CLI custom-model warning
 
 If Copilot CLI prints a message such as:
