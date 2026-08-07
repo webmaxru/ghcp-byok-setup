@@ -110,7 +110,7 @@ function Update-VsCodeModelFile {
                 [ordered]@{
                     id = $_
                     name = $_
-                    url = "$(Get-RequiredValue $Values "BYOK_BASE_URL")/v1/chat/completions"
+                    url = "$(Get-RequiredValue $Values "BYOK_BASE_URL")/openai/v1/chat/completions"
                     toolCalling = $true
                     maxInputTokens = 128000
                     maxOutputTokens = 16384
@@ -128,7 +128,8 @@ function Update-VsCodeModelFile {
 
 if ($Action -eq "Set") {
     $values = Read-DotEnv $envFile
-    $baseUrl = Get-RequiredValue $values "BYOK_BASE_URL"
+    $baseUrl = (Get-RequiredValue $values "BYOK_BASE_URL").TrimEnd("/")
+    $values["BYOK_BASE_URL"] = $baseUrl
     $modelNames = @(Get-ModelNames $values)
     $firstModel = $modelNames[0]
     $apiKey = Get-RequiredValue $values "BYOK_API_KEY"
@@ -138,7 +139,7 @@ if ($Action -eq "Set") {
     Set-UserEnvironmentVariable "BYOK_MODEL" $firstModel
     Set-UserEnvironmentVariable "BYOK_API_KEY" $apiKey
     Set-UserEnvironmentVariable "COPILOT_PROVIDER_BASE_URL" $baseUrl
-    Set-UserEnvironmentVariable "COPILOT_PROVIDER_TYPE" "openai"
+    Set-UserEnvironmentVariable "COPILOT_PROVIDER_TYPE" "azure"
     Set-UserEnvironmentVariable "COPILOT_PROVIDER_API_KEY" $apiKey
     Set-UserEnvironmentVariable "COPILOT_MODEL" $firstModel
 
