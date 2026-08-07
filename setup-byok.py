@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure Microsoft Foundry BYOK models for Copilot CLI and VS Code."""
+"""Configure Azure AI Foundry BYOK models for Copilot CLI and VS Code."""
 
 from __future__ import annotations
 
@@ -12,8 +12,19 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional
+from urllib.parse import urlsplit
 
 
+OPTIONAL_COPILOT_ENVIRONMENT_NAMES = (
+    "COPILOT_PROVIDER_AZURE_API_VERSION",
+    "COPILOT_PROVIDER_WIRE_API",
+    "COPILOT_PROVIDER_TRANSPORT",
+    "COPILOT_PROVIDER_HEADERS",
+    "COPILOT_PROVIDER_WIRE_MODEL",
+    "COPILOT_PROVIDER_MODEL_ID",
+    "COPILOT_PROVIDER_MAX_PROMPT_TOKENS",
+    "COPILOT_PROVIDER_MAX_OUTPUT_TOKENS",
+)
 ENVIRONMENT_NAMES = (
     "BYOK_BASE_URL",
     "BYOK_MODELS",
@@ -23,6 +34,7 @@ ENVIRONMENT_NAMES = (
     "COPILOT_PROVIDER_TYPE",
     "COPILOT_PROVIDER_API_KEY",
     "COPILOT_MODEL",
+    *OPTIONAL_COPILOT_ENVIRONMENT_NAMES,
 )
 PROFILE_START = "# >>> ghcp-byok-setup >>>"
 PROFILE_END = "# <<< ghcp-byok-setup <<<"
@@ -58,6 +70,19 @@ def required(values: Dict[str, str], name: str) -> str:
     return value
 
 
+def token_limit(values: Dict[str, str], name: str, default: int) -> int:
+    raw = values.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise RuntimeError(f"{name} must be a positive integer.") from error
+    if value <= 0:
+        raise RuntimeError(f"{name} must be a positive integer.")
+    return value
+
+
 def model_names(values: Dict[str, str]) -> List[str]:
     raw = values.get("BYOK_MODELS", "").strip() or values.get("BYOK_MODEL", "").strip()
     if not raw:
@@ -72,6 +97,32 @@ def model_names(values: Dict[str, str]) -> List[str]:
     return models
 
 
+def validate_base_url(base_url: str) -> None:
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise RuntimeError(
+            "BYOK_BASE_URL must be an absolute http(s) URL."
+        )
+    if "/api/projects/" in parsed.path.lower():
+        raise RuntimeError(
+            "BYOK_BASE_URL points to a Foundry project API. "
+            "Use the OpenAI-compatible inference endpoint ending in /openai/v1 "
+            "instead of /api/projects/<project>."
+        )
+
+
+def vscode_endpoint_url(base_url: str, api_type: str) -> str:
+    normalized = base_url.rstrip("/")
+    path = urlsplit(normalized).path.rstrip("/").lower()
+    versioned = normalized if path.endswith("/v1") else f"{normalized}/v1"
+    endpoint = "responses" if api_type == "responses" else "chat/completions"
+    url = f"{versioned}/{endpoint}"
+    hostname = (urlsplit(url).hostname or "").lower()
+    if hostname.endswith("services.ai.azure.com"):
+        return f"{url}?_vscodeauth=openai.azure"
+    return url
+
+
 def vscode_model_file(application: str) -> Path:
     home = Path.home()
     if sys.platform == "win32":
@@ -84,7 +135,13 @@ def vscode_model_file(application: str) -> Path:
 
 
 def update_vscode_model_file(
-    path: Path, base_url: str, display_name: str, models: List[str]
+    path: Path,
+    base_url: str,
+    display_name: str,
+    models: List[str],
+    api_type: str,
+    max_input_tokens: int,
+    max_output_tokens: int,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     providers = []
@@ -101,15 +158,16 @@ def update_vscode_model_file(
         "name": display_name,
         "vendor": "customendpoint",
         "apiKey": "${input:foundryByokApiKey}",
-        "apiType": "chat-completions",
+        "apiType": api_type,
         "models": [
             {
                 "id": model,
                 "name": model,
-                "url": f"{base_url.rstrip('/')}/openai/v1/chat/completions",
+                "url": vscode_endpoint_url(base_url, api_type),
                 "toolCalling": True,
-                "maxInputTokens": 128000,
-                "maxOutputTokens": 16384,
+                "modelOptions": {"temperature": 1},
+                "maxInputTokens": max_input_tokens,
+                "maxOutputTokens": max_output_tokens,
             }
             for model in models
         ],
@@ -120,13 +178,19 @@ def update_vscode_model_file(
     print(f"Configured VS Code model file: {path}")
 
 
-def set_windows_environment(values: Dict[str, str]) -> None:
+def set_windows_environment(values: Dict[str, Optional[str]]) -> None:
     import winreg
 
     with winreg.OpenKey(
         winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE
     ) as key:
         for name, value in values.items():
+            if value is None:
+                try:
+                    winreg.DeleteValue(key, name)
+                except FileNotFoundError:
+                    pass
+                continue
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
 
 
@@ -168,8 +232,8 @@ if [ -f {quoted_path} ]; then
     if [ -n "${{BYOK_MODELS:-}}" ]; then
         export BYOK_MODEL="${{BYOK_MODELS%%,*}}"
     fi
-    export COPILOT_PROVIDER_BASE_URL="${{BYOK_BASE_URL%/}}"
-    export COPILOT_PROVIDER_TYPE="azure"
+    export COPILOT_PROVIDER_BASE_URL="$BYOK_BASE_URL"
+    export COPILOT_PROVIDER_TYPE="openai"
     export COPILOT_PROVIDER_API_KEY="$BYOK_API_KEY"
     export COPILOT_MODEL="$BYOK_MODEL"
 fi
@@ -211,11 +275,19 @@ def clear_posix_environment() -> None:
 
 def configure(env_path: Path) -> None:
     values = read_dotenv(env_path)
-    base_url = required(values, "BYOK_BASE_URL").rstrip("/")
+    base_url = required(values, "BYOK_BASE_URL")
+    validate_base_url(base_url)
     models = model_names(values)
     api_key = required(values, "BYOK_API_KEY")
     display_name = values.get("BYOK_DISPLAY_NAME", "").strip() or "Foundry BYOK"
     first_model = models[0]
+    max_input_tokens = token_limit(values, "COPILOT_PROVIDER_MAX_PROMPT_TOKENS", 128000)
+    max_output_tokens = token_limit(values, "COPILOT_PROVIDER_MAX_OUTPUT_TOKENS", 16384)
+    vscode_api_type = (
+        "responses"
+        if values.get("COPILOT_PROVIDER_WIRE_API", "").strip().lower() == "responses"
+        else "chat-completions"
+    )
 
     environment = {
         "BYOK_BASE_URL": base_url,
@@ -223,10 +295,12 @@ def configure(env_path: Path) -> None:
         "BYOK_MODEL": first_model,
         "BYOK_API_KEY": api_key,
         "COPILOT_PROVIDER_BASE_URL": base_url,
-        "COPILOT_PROVIDER_TYPE": "azure",
+        "COPILOT_PROVIDER_TYPE": "openai",
         "COPILOT_PROVIDER_API_KEY": api_key,
         "COPILOT_MODEL": first_model,
     }
+    for name in OPTIONAL_COPILOT_ENVIRONMENT_NAMES:
+        environment[name] = values.get(name, "").strip() or None
     if sys.platform == "win32":
         set_windows_environment(environment)
     else:
@@ -234,7 +308,13 @@ def configure(env_path: Path) -> None:
 
     for application in ("Code", "Code - Insiders"):
         update_vscode_model_file(
-            vscode_model_file(application), base_url, display_name, models
+            vscode_model_file(application),
+            base_url,
+            display_name,
+            models,
+            vscode_api_type,
+            max_input_tokens,
+            max_output_tokens,
         )
     print(
         f"Configured {len(models)} model(s). "

@@ -210,6 +210,45 @@ $env:COPILOT_PROVIDER_WIRE_MODEL = "dep-gpt-5.4-coding"
 
 Only claim a known model identity when the deployment is genuinely compatible. Otherwise Copilot can apply the wrong tool or prompting assumptions.
 
+#### A real GPT-5.6 Luna investigation
+
+This distinction became important while configuring a custom Microsoft Foundry
+deployment based on GPT-5.6 Luna. The deployment alias was not a useful
+`COPILOT_PROVIDER_MODEL_ID`, so I tried the apparent catalog-style identifier
+`gpt-5.6-luna`. Copilot CLI still reported:
+
+```text
+Model "gpt-5.6-luna" is not in the built-in catalog.
+Using defaults for: prompt tokens (COPILOT_PROVIDER_MAX_PROMPT_TOKENS),
+output tokens (COPILOT_PROVIDER_MAX_OUTPUT_TOKENS).
+```
+
+The lesson was that seeing a model name in a picker, an internal CLI bundle, or
+an external model list does not prove that the installed CLI accepts it as a
+BYOK catalog identity. There is also no documented public mapping that turns a
+custom Luna deployment into a different accepted base-model ID. The warning is
+about missing built-in metadata, not necessarily about the deployment or
+authentication.
+
+For testing, `gpt-5.4` was recognized by the installed CLI. It is appropriate
+only when the Foundry deployment is genuinely compatible with GPT-5.4; it must
+not be used merely to suppress the warning for a different model family. The
+safe Luna configuration is to keep the deployment name as the wire model and
+provide the deployment's actual token limits explicitly:
+
+```dotenv
+BYOK_MODELS=my-gpt-5.6-luna-deployment
+COPILOT_PROVIDER_WIRE_MODEL=my-gpt-5.6-luna-deployment
+COPILOT_PROVIDER_MAX_PROMPT_TOKENS=112000
+COPILOT_PROVIDER_MAX_OUTPUT_TOKENS=16000
+```
+
+Use the actual limits from the deployed model documentation; the numbers above
+are examples. If the endpoint supports the Responses API, also set
+`COPILOT_PROVIDER_WIRE_API=responses`. A custom deployment name and a
+catalog/base-model identity are separate concepts, and a warning alone should
+not be treated as evidence that the model cannot be used.
+
 For a GPT-5-family deployment that supports the Responses API:
 
 ```powershell
