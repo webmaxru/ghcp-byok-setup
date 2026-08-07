@@ -33,3 +33,14 @@ When preparing an article from `article/` for LinkedIn:
 3. Open or inspect each PNG at its final size and correct overflow, contrast, and illegible text.
 4. Keep the PNGs beside the article without embedding them in the Markdown.
 5. Report the generated filenames and any source elements intentionally not rendered.
+
+## Publish every completed change
+
+- After completing any repository change, commit it and push the current `main`
+  branch to `origin`.
+- If the repository is connected to a hosted article or documentation site,
+  run that site's deployment step after pushing and confirm the published
+  revision.
+- Do not claim deployment is complete when this repository has no deployment
+  workflow or hosting command available; report the push and the deployment
+  limitation separately.
