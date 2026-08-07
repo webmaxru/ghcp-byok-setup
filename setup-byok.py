@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure Azure AI Foundry BYOK models for Copilot CLI and VS Code."""
+"""Configure Microsoft Foundry BYOK models for Copilot CLI and VS Code."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def update_vscode_model_file(
             {
                 "id": model,
                 "name": model,
-                "url": f"{base_url.rstrip('/')}/v1/chat/completions",
+                "url": f"{base_url.rstrip('/')}/openai/v1/chat/completions",
                 "toolCalling": True,
                 "maxInputTokens": 128000,
                 "maxOutputTokens": 16384,
@@ -168,8 +168,8 @@ if [ -f {quoted_path} ]; then
     if [ -n "${{BYOK_MODELS:-}}" ]; then
         export BYOK_MODEL="${{BYOK_MODELS%%,*}}"
     fi
-    export COPILOT_PROVIDER_BASE_URL="$BYOK_BASE_URL"
-    export COPILOT_PROVIDER_TYPE="openai"
+    export COPILOT_PROVIDER_BASE_URL="${{BYOK_BASE_URL%/}}"
+    export COPILOT_PROVIDER_TYPE="azure"
     export COPILOT_PROVIDER_API_KEY="$BYOK_API_KEY"
     export COPILOT_MODEL="$BYOK_MODEL"
 fi
@@ -211,7 +211,7 @@ def clear_posix_environment() -> None:
 
 def configure(env_path: Path) -> None:
     values = read_dotenv(env_path)
-    base_url = required(values, "BYOK_BASE_URL")
+    base_url = required(values, "BYOK_BASE_URL").rstrip("/")
     models = model_names(values)
     api_key = required(values, "BYOK_API_KEY")
     display_name = values.get("BYOK_DISPLAY_NAME", "").strip() or "Foundry BYOK"
@@ -223,7 +223,7 @@ def configure(env_path: Path) -> None:
         "BYOK_MODEL": first_model,
         "BYOK_API_KEY": api_key,
         "COPILOT_PROVIDER_BASE_URL": base_url,
-        "COPILOT_PROVIDER_TYPE": "openai",
+        "COPILOT_PROVIDER_TYPE": "azure",
         "COPILOT_PROVIDER_API_KEY": api_key,
         "COPILOT_MODEL": first_model,
     }
